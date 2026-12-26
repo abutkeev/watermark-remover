@@ -8,6 +8,7 @@ from .engine import WatermarkRemover
 
 
 def _common_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="print the full JSON report")
     parser.add_argument("--sample-count", type=int, default=18)
     parser.add_argument("--min-confidence", type=float, default=0.55)
     parser.add_argument("--debug-dir")
@@ -51,6 +52,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def print_summary(report: dict, command: str) -> None:
+    print(f"Input: {report['input']}")
+    frame = report["frame"]
+    print(f"Frame size: {frame['width']} × {frame['height']}")
+    print(f"Mode: {report['selection_mode']}")
+    if command == "remove":
+        print(f"Output: {report['output']}")
+        print(f"Overlays corrected: {report['deblend_model_count']}")
+    else:
+        print(f"Candidates: {report['candidate_count']}")
+        for index, model in enumerate(report["selected"], start=1):
+            print(f"Overlay {index}: {model['method']} (confidence {model['confidence']:.0%})")
+
+
 def main() -> None:
     args = build_parser().parse_args()
     engine = WatermarkRemover(
@@ -81,7 +96,10 @@ def main() -> None:
 
         if args.report:
             engine.save_report(result.report, args.report)
-        print(json.dumps(result.report, indent=2))
+        if args.json:
+            print(json.dumps(result.report, indent=2))
+        else:
+            print_summary(result.report, args.command)
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

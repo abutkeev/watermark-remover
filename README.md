@@ -64,6 +64,9 @@ pip install -e .
 
 ## CLI
 
+Commands print a brief summary by default. Use `--json` for JSON on stdout
+or `--report PATH` to save the JSON report to a file. Both options can be combined.
+
 Analyze a video without writing output:
 
 ```bash
