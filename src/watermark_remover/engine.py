@@ -20,7 +20,7 @@ from .estimation import (
 from .known_profiles import detect_known_tiled_profile
 from .models import OverlayModel, Rect
 from .removal import estimate_persistent_detail, remove_overlay_from_frame
-from .transitions import estimate_transition_overlay
+from .transitions import estimate_transition_overlay, find_persistent_frame_range
 from .video import encode_processed_video, read_video_frame, sample_video_frames, video_metadata
 
 
@@ -256,7 +256,9 @@ class WatermarkRemover:
                     estimated_detail = estimate_persistent_detail(frames)
                 height, width = frames[0].shape[:2]
                 del frames
-                if estimated_detail is None:
+                if estimated_detail is not None:
+                    frame_range = find_persistent_frame_range(input_path, estimated_detail)
+                else:
                     transition_overlay = estimate_transition_overlay(input_path)
                     if transition_overlay is not None:
                         frame_range = transition_overlay[:2]

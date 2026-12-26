@@ -57,6 +57,69 @@ def find_transition_pair(path: str | Path) -> tuple[int, int] | None:
     return None
 
 
+def _terminal_boundary(scores: list[float]) -> int:
+    window = 3
+    if len(scores) < 2 * window:
+        return len(scores)
+
+    reference = float(np.percentile(scores, 75))
+    if reference <= 0:
+        return len(scores)
+
+    # A missing layer should leave a sustained, abrupt drop. Comparing only to
+    # a clip-wide threshold would cut ordinary changes in background contrast.
+    absent = reference * 0.60
+    if max(scores[-window:]) >= absent:
+        return len(scores)
+
+    end = len(scores) - window
+    while end > 0 and scores[end - 1] < absent:
+        end -= 1
+    if end < window:
+        return len(scores)
+
+    before = float(np.median(scores[end - window:end]))
+    after = float(np.median(scores[end:end + window]))
+    if before >= reference * 0.75 and after <= before * 0.55:
+        return end
+    return len(scores)
+
+
+def find_persistent_frame_range(
+    path: str | Path, correction: np.ndarray
+) -> tuple[int, int] | None:
+    height, width = correction.shape[:2]
+    scale = min(1.0, 480 / max(height, width))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+
+    template = cv2.resize(correction, size, interpolation=cv2.INTER_AREA)
+    template -= cv2.GaussianBlur(template, (0, 0), sigmaX=2)
+    support = np.max(np.abs(template), axis=2) > 2
+    template_values = template[support]
+    energy = float(np.sum(template_values ** 2))
+    if energy == 0:
+        return None
+
+    scores: list[float] = []
+    cap = cv2.VideoCapture(str(path))
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            small = cv2.resize(frame, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+            detail = small - cv2.GaussianBlur(small, (0, 0), sigmaX=2)
+            scores.append(float(np.sum(detail[support] * template_values) / energy))
+    finally:
+        cap.release()
+
+    end = _terminal_boundary(scores)
+    start = len(scores) - _terminal_boundary(scores[::-1])
+    if start >= end or (start == 0 and end == len(scores)):
+        return None
+    return start, end
+
+
 def estimate_transition_overlay(
     path: str | Path,
 ) -> tuple[int, int, np.ndarray, np.ndarray] | None:

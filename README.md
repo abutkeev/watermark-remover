@@ -84,7 +84,9 @@ changing background. Without a reference image or known background it can
 attenuate stable edges even when part of the frame is static. When a layer
 has a detectable abrupt start and end over a continuous scene, the remover
 can estimate opacity and color from the two boundaries and correct just that
-interval. The report lists the affected region and a zero-based, end-exclusive
+interval. For a persistent layer, the remover also checks for an abrupt,
+sustained loss of its signature at the beginning or end of the clip before
+applying the correction. The report lists the affected region and a zero-based, end-exclusive
 frame range when detected. Smooth layers present throughout the video can
 remain visible. Use `--no-estimate-overlay` to use only the local detector.
 

@@ -300,3 +300,11 @@ def test_transition_overlay_estimates_opacity_and_support(monkeypatch):
     np.testing.assert_allclose(contribution[20:28, 24:40], 60, atol=1)
     assert not np.any(opacity[:8])
     assert not np.any(contribution[:, 52:])
+
+
+def test_persistent_range_boundary_requires_abrupt_sustained_disappearance():
+    from watermark_remover.transitions import _terminal_boundary
+
+    assert _terminal_boundary([0.72] * 146 + [0.68] * 4 + [0.22, 0.22, 0.25, 0.25]) == 150
+    assert _terminal_boundary([0.72] * 150 + [0.22, 0.22]) == 152
+    assert _terminal_boundary([0.72] * 150 + [0.64, 0.56, 0.48, 0.40, 0.32, 0.24]) == 156
