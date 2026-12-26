@@ -18,9 +18,9 @@ from .estimation import (
     estimate_repeated_overlay_models,
 )
 from .known_profiles import detect_known_tiled_profile
-from .models import OverlayModel
+from .models import OverlayModel, Rect
 from .removal import remove_overlay_from_frame
-from .video import encode_processed_video, sample_video_frames
+from .video import encode_processed_video, sample_video_frames, video_metadata
 
 
 @dataclass
@@ -163,6 +163,39 @@ class WatermarkRemover:
 
         return AnalysisResult(models=models, report=report)
 
+    @staticmethod
+    def _reference_overlay(
+        input_path: str | Path, overlay_path: str | Path, opacity: float
+    ) -> AnalysisResult:
+        width, height, _, _ = video_metadata(input_path)
+        image = cv2.imread(str(overlay_path), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError(f"cannot read overlay: {overlay_path}")
+        if image.shape[:2] != (height, width):
+            raise ValueError(f"overlay must match video dimensions ({width}x{height})")
+
+        model = OverlayModel(
+            rect=Rect(0, 0, width, height),
+            mask=np.ones((height, width), dtype=bool),
+            alpha=np.full((height, width), opacity, dtype=np.float32),
+            rgb=image.astype(np.float32) / 255.0,
+            fit_error=np.zeros((height, width), dtype=np.float32),
+            confidence=1.0,
+            method="reverse-alpha-reference",
+        )
+        return AnalysisResult(
+            models=[model],
+            report={
+                "input": str(input_path),
+                "frame": {"width": width, "height": height},
+                "selection_mode": "reference-overlay",
+                "overlay": str(overlay_path),
+                "opacity": opacity,
+                "selected_count": 1,
+                "selected": [model.report()],
+            },
+        )
+
     def remove(
         self,
         input_path: str | Path,
@@ -174,8 +207,21 @@ class WatermarkRemover:
         crf: int = 18,
         preset: str = "medium",
         fallback_mode: str = "keep",
+        overlay_path: str | Path | None = None,
+        overlay_opacity: float | None = None,
     ) -> AnalysisResult:
-        if analysis is None:
+        if overlay_path is not None:
+            if mask_path is not None or analysis is not None:
+                raise ValueError("overlay cannot be combined with a mask or supplied analysis")
+            if overlay_opacity is None or not 0.02 <= overlay_opacity <= 0.88:
+                raise ValueError("overlay opacity must be between 0.02 and 0.88")
+            analysis = self._reference_overlay(input_path, overlay_path, overlay_opacity)
+            if debug_dir is not None:
+                self._write_debug_files(analysis.models, Path(debug_dir))
+                analysis.report["debug_dir"] = str(debug_dir)
+        elif overlay_opacity is not None:
+            raise ValueError("opacity requires an overlay")
+        elif analysis is None:
             analysis = self.analyze(
                 input_path,
                 mask_path=mask_path,
@@ -183,7 +229,7 @@ class WatermarkRemover:
             )
 
         deblend_flags = [
-            model.confidence >= self.min_confidence
+            (overlay_path is not None or model.confidence >= self.min_confidence)
             and bool(np.any(model.mask))
             for model in analysis.models
         ]

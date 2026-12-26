@@ -82,6 +82,15 @@ If automatic detection misses a watermark, provide a full-frame grayscale mask. 
 watermark-remover remove input.mp4 output.mp4 --mask watermark-mask.png
 ```
 
+Remove a known static full-frame overlay with uniform opacity:
+
+```bash
+watermark-remover remove input.mp4 output.mp4 --overlay overlay.png --opacity 0.30
+```
+
+Use the original overlay colors in an opaque image at the video's exact dimensions.
+The opacity is the contribution of the overlay and must be between 0.02 and 0.88.
+
 Useful options:
 
 ```bash
