@@ -270,3 +270,33 @@ def test_known_tiled_profile_matches_and_restores_calibrated_overlay():
     delta = np.concatenate(deltas, axis=0)
     assert float(np.mean(delta)) < 1.5
     assert int(np.percentile(delta, 99)) <= 4
+
+
+def test_transition_overlay_estimates_opacity_and_support(monkeypatch):
+    from watermark_remover import transitions
+
+    start, end = 12, 36
+    clean_start = np.full((48, 64, 3), 60, dtype=np.uint8)
+    clean_end = np.full((48, 64, 3), 160, dtype=np.uint8)
+    region = np.s_[12:36, 16:48]
+
+    def mix(clean):
+        frame = clean.copy()
+        frame[region] = np.rint(0.7 * clean[region] + 0.3 * 200)
+        return frame
+
+    frames = {
+        10: clean_start, 11: clean_start, 12: mix(clean_start), 13: mix(clean_start),
+        34: mix(clean_end), 35: mix(clean_end), 36: clean_end, 37: clean_end,
+    }
+    monkeypatch.setattr(transitions, "find_transition_pair", lambda _: (start, end))
+    monkeypatch.setattr(transitions, "read_video_frame", lambda _, index: frames[index])
+
+    result = transitions.estimate_transition_overlay("unused.mp4")
+    assert result is not None
+    first, last, opacity, contribution = result
+    assert (first, last) == (start, end)
+    np.testing.assert_allclose(opacity[20:28, 24:40], 0.3, atol=0.01)
+    np.testing.assert_allclose(contribution[20:28, 24:40], 60, atol=1)
+    assert not np.any(opacity[:8])
+    assert not np.any(contribution[:, 52:])

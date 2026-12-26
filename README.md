@@ -81,8 +81,12 @@ watermark-remover remove input.mp4 output.mp4
 
 The default removal mode also looks for persistent full-frame detail over a
 changing background. Without a reference image or known background it can
-attenuate stable edges, but cannot recover the overlay's smooth color or
-opacity. To use only the local overlay detector, add `--no-estimate-overlay`.
+attenuate stable edges even when part of the frame is static. When a layer
+has a detectable abrupt start and end over a continuous scene, the remover
+can estimate opacity and color from the two boundaries and correct just that
+interval. The report lists the affected region and a zero-based, end-exclusive
+frame range when detected. Smooth layers present throughout the video can
+remain visible. Use `--no-estimate-overlay` to use only the local detector.
 
 If automatic detection misses a watermark, provide a full-frame grayscale mask. White pixels mean "watermark candidate":
 

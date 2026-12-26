@@ -66,8 +66,11 @@ def print_summary(report: dict, command: str) -> None:
     if command == "remove":
         print(f"Output: {report['output']}")
         estimate = report.get("full_frame_estimate")
-        if estimate == "applied":
-            print("Full-frame correction: reduced persistent detail")
+        if "frame_range" in report:
+            interval = report["frame_range"]
+            print(f"Corrected frames: {interval['start']}–{interval['end'] - 1}")
+        elif estimate == "applied":
+            print("Automatic correction: reduced persistent detail")
         else:
             print(f"Overlays corrected: {report['deblend_model_count']}")
             if estimate == "skipped":

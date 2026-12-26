@@ -20,6 +20,7 @@ from .estimation import (
 from .known_profiles import detect_known_tiled_profile
 from .models import OverlayModel, Rect
 from .removal import estimate_persistent_detail, remove_overlay_from_frame
+from .transitions import estimate_transition_overlay
 from .video import encode_processed_video, read_video_frame, sample_video_frames, video_metadata
 
 
@@ -230,6 +231,8 @@ class WatermarkRemover:
         estimate_overlay: bool = True,
     ) -> AnalysisResult:
         estimated_detail = None
+        transition_overlay = None
+        frame_range = None
         estimate_attempted = False
         has_reference = overlay_path is not None or black_frame is not None
         if has_reference:
@@ -253,14 +256,21 @@ class WatermarkRemover:
                     estimated_detail = estimate_persistent_detail(frames)
                 height, width = frames[0].shape[:2]
                 del frames
+                if estimated_detail is None:
+                    transition_overlay = estimate_transition_overlay(input_path)
+                    if transition_overlay is not None:
+                        frame_range = transition_overlay[:2]
 
-            if estimated_detail is not None:
+            if estimated_detail is not None or transition_overlay is not None:
                 analysis = AnalysisResult(
                     models=[],
                     report={
                         "input": str(input_path),
                         "frame": {"width": width, "height": height},
-                        "selection_mode": "persistent-full-frame",
+                        "selection_mode": (
+                            "transition-overlay" if transition_overlay is not None
+                            else "persistent-detail"
+                        ),
                         "selected_count": 0,
                         "selected": [],
                     },
@@ -288,8 +298,20 @@ class WatermarkRemover:
 
         if estimate_attempted:
             analysis.report["full_frame_estimate"] = (
-                "applied" if estimated_detail is not None else "skipped"
+                "applied" if estimated_detail is not None or transition_overlay is not None else "skipped"
             )
+        if frame_range is not None:
+            analysis.report["frame_range"] = {"start": frame_range[0], "end": frame_range[1]}
+
+        if transition_overlay is not None or estimated_detail is not None:
+            if transition_overlay is not None:
+                support = transition_overlay[2][..., 0] > 0
+            else:
+                support = np.any(estimated_detail != 0, axis=2)
+            ys, xs = np.nonzero(support)
+            analysis.report["correction_region"] = Rect(
+                int(xs.min()), int(ys.min()), int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1
+            ).to_dict()
 
         deblend_flags = [
             (has_reference or model.confidence >= self.min_confidence)
@@ -298,6 +320,11 @@ class WatermarkRemover:
         ]
 
         def process(frame: np.ndarray) -> np.ndarray:
+            if transition_overlay is not None:
+                _, _, opacity, overlay = transition_overlay
+                clean = (frame.astype(np.float32) - overlay) / (1 - opacity)
+                return np.rint(np.clip(clean, 0, 255)).astype(np.uint8)
+
             if estimated_detail is not None:
                 clean = frame.astype(np.float32) - estimated_detail
                 return np.rint(np.clip(clean, 0, 255)).astype(np.uint8)
@@ -322,6 +349,7 @@ class WatermarkRemover:
             process,
             crf=crf,
             preset=preset,
+            frame_range=frame_range,
         )
 
         analysis.report["output"] = str(output_path)

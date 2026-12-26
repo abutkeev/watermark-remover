@@ -69,7 +69,7 @@ def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
 
     for frame in frames:
         color = frame.astype(np.float32)
-        detail = color - cv2.GaussianBlur(color, (0, 0), sigmaX=5)
+        detail = color - cv2.GaussianBlur(color, (0, 0), sigmaX=max(5.0, min(frames[0].shape[:2]) / 17))
         np.minimum(low, detail, out=low)
         np.maximum(high, detail, out=high)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -77,7 +77,7 @@ def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
         np.maximum(brightest, gray, out=brightest)
 
     moving = (brightest - darkest) >= 24
-    if np.mean(moving) < 0.6:
+    if np.mean(moving) < 0.15:
         return None
 
     persistent = np.maximum(low, 0) + np.minimum(high, 0)
@@ -87,7 +87,7 @@ def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
 
     ys, xs = np.nonzero(supported)
     height, width = supported.shape
-    if np.ptp(xs) < 0.6 * width or np.ptp(ys) < 0.6 * height:
+    if np.ptp(xs) < 0.25 * width or np.ptp(ys) < 0.25 * height:
         return None
 
     return np.where(supported[..., None], np.clip(persistent, -32, 32), 0)

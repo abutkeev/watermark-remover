@@ -79,6 +79,7 @@ def encode_processed_video(
     *,
     crf: int = 18,
     preset: str = "medium",
+    frame_range: tuple[int, int] | None = None,
 ) -> None:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg is required on PATH")
@@ -135,12 +136,15 @@ def encode_processed_video(
     )
 
     assert process.stdin is not None
+    frame_index = 0
     try:
         while True:
             ok, frame = cap.read()
             if not ok:
                 break
-            processed = process_frame(frame)
+            active = frame_range is None or frame_range[0] <= frame_index < frame_range[1]
+            processed = process_frame(frame) if active else frame
+            frame_index += 1
             if processed.shape != frame.shape:
                 raise RuntimeError("frame processor changed frame dimensions")
             process.stdin.write(np.ascontiguousarray(processed).tobytes())
