@@ -79,6 +79,11 @@ Remove an automatically detected overlay:
 watermark-remover remove input.mp4 output.mp4
 ```
 
+The default removal mode also looks for persistent full-frame detail over a
+changing background. Without a reference image or known background it can
+attenuate stable edges, but cannot recover the overlay's smooth color or
+opacity. To use only the local overlay detector, add `--no-estimate-overlay`.
+
 If automatic detection misses a watermark, provide a full-frame grayscale mask. White pixels mean "watermark candidate":
 
 ```bash

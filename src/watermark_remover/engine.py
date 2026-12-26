@@ -19,8 +19,12 @@ from .estimation import (
 )
 from .known_profiles import detect_known_tiled_profile
 from .models import OverlayModel, Rect
-from .removal import remove_overlay_from_frame
+from .removal import estimate_persistent_detail, remove_overlay_from_frame
 from .video import encode_processed_video, read_video_frame, sample_video_frames, video_metadata
+
+
+class NoOverlayError(RuntimeError):
+    pass
 
 
 @dataclass
@@ -116,7 +120,7 @@ class WatermarkRemover:
                     selection_mode = "temporal-best"
 
                 if not candidates:
-                    raise RuntimeError(
+                    raise NoOverlayError(
                         "no overlay candidate found; provide --mask for a manual region"
                     )
 
@@ -223,7 +227,10 @@ class WatermarkRemover:
         overlay_path: str | Path | None = None,
         overlay_opacity: float | None = None,
         black_frame: int | None = None,
+        estimate_overlay: bool = True,
     ) -> AnalysisResult:
+        estimated_detail = None
+        estimate_attempted = False
         has_reference = overlay_path is not None or black_frame is not None
         if has_reference:
             if overlay_path is not None and black_frame is not None:
@@ -239,10 +246,49 @@ class WatermarkRemover:
         elif overlay_opacity is not None:
             raise ValueError("opacity requires an overlay image or a black frame")
         elif analysis is None:
-            analysis = self.analyze(
-                input_path,
-                mask_path=mask_path,
-                debug_dir=debug_dir,
+            estimate_attempted = estimate_overlay and mask_path is None
+            if estimate_attempted:
+                frames = sample_video_frames(input_path, self.sample_count)
+                if len(frames) >= 8:
+                    estimated_detail = estimate_persistent_detail(frames)
+                height, width = frames[0].shape[:2]
+                del frames
+
+            if estimated_detail is not None:
+                analysis = AnalysisResult(
+                    models=[],
+                    report={
+                        "input": str(input_path),
+                        "frame": {"width": width, "height": height},
+                        "selection_mode": "persistent-full-frame",
+                        "selected_count": 0,
+                        "selected": [],
+                    },
+                )
+            else:
+                try:
+                    analysis = self.analyze(
+                        input_path,
+                        mask_path=mask_path,
+                        debug_dir=debug_dir,
+                    )
+                except NoOverlayError:
+                    if not estimate_attempted:
+                        raise
+                    analysis = AnalysisResult(
+                        models=[],
+                        report={
+                            "input": str(input_path),
+                            "frame": {"width": width, "height": height},
+                            "selection_mode": "keep-original",
+                            "selected_count": 0,
+                            "selected": [],
+                        },
+                    )
+
+        if estimate_attempted:
+            analysis.report["full_frame_estimate"] = (
+                "applied" if estimated_detail is not None else "skipped"
             )
 
         deblend_flags = [
@@ -252,6 +298,10 @@ class WatermarkRemover:
         ]
 
         def process(frame: np.ndarray) -> np.ndarray:
+            if estimated_detail is not None:
+                clean = frame.astype(np.float32) - estimated_detail
+                return np.rint(np.clip(clean, 0, 255)).astype(np.uint8)
+
             output = frame
             for model, allow_deblend in zip(
                 analysis.models,

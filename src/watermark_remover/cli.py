@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--mask", help="full-frame grayscale watermark mask")
     source.add_argument("--overlay", help="original full-frame overlay image")
     source.add_argument("--black-frame", type=int, help="zero-based frame with a black background under the overlay")
+    remove.add_argument(
+        "--estimate-overlay",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="estimate persistent full-frame details with a moving background (default: enabled)",
+    )
     remove.add_argument("--opacity", type=float, help="known overlay opacity (0.02 to 0.88)")
     _common_options(remove)
 
@@ -59,7 +65,13 @@ def print_summary(report: dict, command: str) -> None:
     print(f"Mode: {report['selection_mode']}")
     if command == "remove":
         print(f"Output: {report['output']}")
-        print(f"Overlays corrected: {report['deblend_model_count']}")
+        estimate = report.get("full_frame_estimate")
+        if estimate == "applied":
+            print("Full-frame correction: reduced persistent detail")
+        else:
+            print(f"Overlays corrected: {report['deblend_model_count']}")
+            if estimate == "skipped":
+                print("Full-frame correction: skipped")
     else:
         print(f"Candidates: {report['candidate_count']}")
         for index, model in enumerate(report["selected"], start=1):
@@ -92,6 +104,7 @@ def main() -> None:
                 overlay_path=args.overlay,
                 overlay_opacity=args.opacity,
                 black_frame=args.black_frame,
+                estimate_overlay=args.estimate_overlay,
             )
 
         if args.report:
