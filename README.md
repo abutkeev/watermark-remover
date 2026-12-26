@@ -91,6 +91,16 @@ watermark-remover remove input.mp4 output.mp4 --overlay overlay.png --opacity 0.
 Use the original overlay colors in an opaque image at the video's exact dimensions.
 The opacity is the contribution of the overlay and must be between 0.02 and 0.88.
 
+If the overlay image is unavailable, supply the zero-based index of a frame
+whose entire background is black underneath the same overlay:
+
+```bash
+watermark-remover remove input.mp4 output.mp4 --black-frame 0 --opacity 0.30
+```
+
+The opacity must still be known. A dark scene with visible details is not a
+black reference frame. Compression affects the accuracy of this estimate.
+
 Useful options:
 
 ```bash

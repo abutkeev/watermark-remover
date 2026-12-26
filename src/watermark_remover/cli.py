@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     source = remove.add_mutually_exclusive_group()
     source.add_argument("--mask", help="full-frame grayscale watermark mask")
     source.add_argument("--overlay", help="original full-frame overlay image")
+    source.add_argument("--black-frame", type=int, help="zero-based frame with a black background under the overlay")
     remove.add_argument("--opacity", type=float, help="known overlay opacity (0.02 to 0.88)")
     _common_options(remove)
 
@@ -75,6 +76,7 @@ def main() -> None:
                 fallback_mode=args.fallback,
                 overlay_path=args.overlay,
                 overlay_opacity=args.opacity,
+                black_frame=args.black_frame,
             )
 
         if args.report:

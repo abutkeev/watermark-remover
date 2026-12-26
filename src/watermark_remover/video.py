@@ -37,6 +37,25 @@ def sample_video_frames(path: str | Path, sample_count: int = 18) -> list[np.nda
         cap.release()
 
 
+def read_video_frame(path: str | Path, index: int) -> np.ndarray:
+    if index < 0:
+        raise ValueError("black frame index must be nonnegative")
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise RuntimeError(f"cannot open video: {path}")
+        if index >= int(cap.get(cv2.CAP_PROP_FRAME_COUNT)):
+            raise ValueError(f"black frame index is out of range: {index}")
+        if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+            raise RuntimeError(f"cannot seek to black frame {index}")
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            raise RuntimeError(f"cannot decode black frame {index}")
+        return frame
+    finally:
+        cap.release()
+
+
 def video_metadata(path: str | Path) -> tuple[int, int, float, int]:
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
