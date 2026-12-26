@@ -61,6 +61,46 @@ def remove_overlay_from_frame(
     return output
 
 
+def _estimate_repeated_detail(
+    frames: list[np.ndarray], moving: np.ndarray, baseline: np.ndarray
+) -> np.ndarray | None:
+    height, width = moving.shape
+    scale = min(1.0, 480 / max(height, width))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    reduced = [
+        cv2.resize(frame, size, interpolation=cv2.INTER_AREA).astype(np.float32)
+        for frame in frames
+    ]
+    motion = cv2.resize(moving.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST).astype(bool)
+
+    def estimate(sigma: float, threshold: float) -> tuple[np.ndarray, np.ndarray]:
+        detail = np.stack([
+            frame - cv2.GaussianBlur(frame, (0, 0), sigmaX=sigma)
+            for frame in reduced
+        ])
+        low, high = np.percentile(detail, (20, 80), axis=0)
+        stable = np.maximum(low, 0) + np.minimum(high, 0)
+        first = np.median(detail[::2], axis=0)
+        second = np.median(detail[1::2], axis=0)
+        agreeing = np.sign(first) == np.sign(second)
+        correction = np.sign(first) * np.minimum(np.abs(first), np.abs(second))
+        support = motion & (np.max(np.abs(stable), axis=2) >= threshold)
+        return np.where(agreeing, correction, 0).astype(np.float32), support
+
+    detail, support = estimate(max(2.0, min(size) / 34), 4.0)
+    ys, xs = np.nonzero(support)
+    if np.mean(support) < 0.015 or np.ptp(xs) < 0.65 * size[0] or np.ptp(ys) < 0.65 * size[1]:
+        return None
+
+    # Only use a wider color estimate when finer detail independently confirms the layer.
+    if np.mean(np.any(baseline != 0, axis=2)) >= 0.02 and np.mean(support) >= 0.2:
+        detail, support = estimate(max(3.0, min(size) / 11), 4.0)
+
+    detail = np.where(support[..., None], np.clip(detail, -32, 32), 0)
+    detail = cv2.resize(detail, (width, height), interpolation=cv2.INTER_LINEAR)
+    return np.where(moving[..., None], detail, 0)
+
+
 def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
     low = np.full(frames[0].shape, np.inf, dtype=np.float32)
     high = np.full_like(low, -np.inf)
@@ -76,7 +116,8 @@ def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
         np.minimum(darkest, gray, out=darkest)
         np.maximum(brightest, gray, out=brightest)
 
-    moving = (brightest - darkest) >= 24
+    luminance_range = brightest - darkest
+    moving = luminance_range >= 24
     if np.mean(moving) < 0.15:
         return None
 
@@ -90,4 +131,9 @@ def estimate_persistent_detail(frames: list[np.ndarray]) -> np.ndarray | None:
     if np.ptp(xs) < 0.25 * width or np.ptp(ys) < 0.25 * height:
         return None
 
-    return np.where(supported[..., None], np.clip(persistent, -32, 32), 0)
+    baseline = np.where(supported[..., None], np.clip(persistent, -32, 32), 0)
+    if np.mean(luminance_range >= 48) < 0.15:
+        return baseline
+
+    repeated = _estimate_repeated_detail(frames, moving, baseline)
+    return baseline if repeated is None else repeated
